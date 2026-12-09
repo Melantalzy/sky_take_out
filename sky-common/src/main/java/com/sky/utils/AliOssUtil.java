@@ -9,6 +9,7 @@ import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import java.io.ByteArrayInputStream;
 
+
 @Data
 @AllArgsConstructor
 @Slf4j
@@ -27,42 +28,37 @@ public class AliOssUtil {
      * @return
      */
     public String upload(byte[] bytes, String objectName) {
-
-        // 创建OSSClient实例。
-        OSS ossClient = new OSSClientBuilder().build(endpoint, accessKeyId, accessKeySecret);
+        OSS ossClient = createOssClient();
 
         try {
             // 创建PutObject请求。
             ossClient.putObject(bucketName, objectName, new ByteArrayInputStream(bytes));
         } catch (OSSException oe) {
-            System.out.println("Caught an OSSException, which means your request made it to OSS, "
-                    + "but was rejected with an error response for some reason.");
-            System.out.println("Error Message:" + oe.getErrorMessage());
-            System.out.println("Error Code:" + oe.getErrorCode());
-            System.out.println("Request ID:" + oe.getRequestId());
-            System.out.println("Host ID:" + oe.getHostId());
+            log.error("OSS服务拒绝文件上传，错误码：{}，请求ID：{}",
+                    oe.getErrorCode(), oe.getRequestId(), oe);
+            throw oe;
         } catch (ClientException ce) {
-            System.out.println("Caught an ClientException, which means the client encountered "
-                    + "a serious internal problem while trying to communicate with OSS, "
-                    + "such as not being able to access the network.");
-            System.out.println("Error Message:" + ce.getMessage());
+            log.error("连接OSS服务失败", ce);
+            throw ce;
         } finally {
-            if (ossClient != null) {
-                ossClient.shutdown();
-            }
+            ossClient.shutdown();
         }
 
-        //文件访问路径规则 https://BucketName.Endpoint/ObjectName
-        StringBuilder stringBuilder = new StringBuilder("https://");
-        stringBuilder
-                .append(bucketName)
-                .append(".")
-                .append(endpoint)
-                .append("/")
-                .append(objectName);
+        String endpointHost = endpoint
+                .replaceFirst("^https?://", "")
+                .replaceFirst("/+$", "");
+        String filePath = "https://" + bucketName + "." + endpointHost + "/" + objectName;
 
-        log.info("文件上传到:{}", stringBuilder.toString());
+        log.info("文件上传成功：{}", filePath);
+        return filePath;
+    }
 
-        return stringBuilder.toString();
+    private OSS createOssClient() {
+        // endpoint 未配置协议时，OSS SDK 会默认使用 HTTP（80 端口）。
+        String ossEndpoint = endpoint.startsWith("http://") || endpoint.startsWith("https://")
+                ? endpoint
+                : "https://" + endpoint;
+
+        return new OSSClientBuilder().build(ossEndpoint, accessKeyId, accessKeySecret);
     }
 }
